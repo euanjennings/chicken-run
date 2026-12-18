@@ -1,0 +1,5 @@
+# old design mock-ups and local tooling
+designs/
+.claude/
+.vercel/
+node_modules/

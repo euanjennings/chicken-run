@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1c1c1e">
+<title>Chicken Run admin</title>
+<link rel="icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css?v=45">
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js?v=45"></script>
+<script src="app.js?v=45"></script>
+<script src="backend.js?v=45"></script>
+<style>
+  body { overflow: auto; }
+  /* sign in / first-time setup */
+  .gate { position: fixed; inset: 0; z-index: 90; background: var(--bg-1); display: grid; place-items: center; padding: 24px 20px; overflow-y: auto; }
+  .gate form { width: min(380px, 100%); }
+  .gate img { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 3px var(--orange); }
+  .gate h1 { margin: 18px 0 8px; font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+  .gate p { margin: 0 0 20px; color: var(--label-2); font-size: 15px; line-height: 1.45; }
+  .gate label { display: block; font-size: 14px; color: var(--label-2); margin-top: 14px; }
+  .gate input { margin-top: 6px; }
+  .gate .back { display: inline-block; margin-top: 18px; color: var(--label-2); font-size: 14px; }
+  .field-input { width: 100%; font: inherit; font-size: 17px; padding: 13px 14px; min-height: 52px; border: 1px solid var(--bg-3); border-radius: 14px; background: var(--bg-2); color: var(--label); }
+  .field-input:focus { outline: 2px solid var(--orange); outline-offset: 1px; }
+  .err { font-size: 14px; color: var(--orange-text); margin-top: 10px; min-height: 1.2em; line-height: 1.4; }
+
+  /* layout: phone = map on top, controls underneath; desktop = panel docked left */
+  .mapwrap { position: fixed; left: 0; right: 0; top: 0; height: 50dvh; }
+  .mapwrap #map { position: absolute; inset: 0; }
+  .ctrls { position: absolute; right: 10px; bottom: 34px; }
+  .panel { position: relative; z-index: 15; margin-top: calc(50dvh - 24px); background: var(--bg-1); border-radius: 24px 24px 0 0;
+    min-height: calc(50dvh + 24px); padding-bottom: calc(28px + var(--safe-b)); box-shadow: 0 -8px 30px rgba(0,0,0,.4); }
+  .panel .grip { margin-top: 8px; }
+  .top-text strong::after { content: " admin"; color: var(--orange-text); }
+
+  .sec { padding: 18px 16px; border-bottom: 1px solid var(--sep); }
+  .sec h2 { margin: 0 0 4px; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+  .sec > p { margin: 0 0 14px; font-size: 14px; color: var(--label-2); line-height: 1.45; }
+  .secret { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--bg-2); font-weight: 700; font-size: 16px; margin-bottom: 10px; flex-wrap: wrap; }
+  .secret img { width: 44px; height: 44px; object-fit: cover; border-radius: 50%; }
+  .secret.none { box-shadow: inset 0 0 0 1.5px var(--orange); color: var(--orange-text); font-weight: 600; }
+  .secret small { flex-basis: 100%; font-weight: 500; font-size: 14px; line-height: 1.4; color: var(--orange-text); }
+  .secret .btn.go { margin-top: 4px; min-height: 48px; font-size: 15px; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; font-size: 15px; color: var(--label-2); }
+  .row-between label { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
+
+  .pot-now { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+  .pot-now b { font-size: 40px; font-weight: 800; letter-spacing: -.03em; color: var(--orange-text); font-variant-numeric: tabular-nums; }
+  .pot-now span { color: var(--label-2); font-size: 14px; }
+  .pot-edit { display: flex; gap: 8px; align-items: stretch; }
+  .pot-edit .euro { position: relative; flex: 1; }
+  .pot-edit .euro::before { content: "€"; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--label-2); font-size: 17px; }
+  .pot-edit .euro input { padding-left: 30px; }
+  .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+  .quick button { min-height: 44px; border: 0; border-radius: 12px; background: var(--bg-2); font-weight: 700; font-size: 15px; cursor: pointer; }
+  .quick button:active { background: var(--bg-3); }
+
+  .field { margin-top: 16px; }
+  .field .row { display: flex; justify-content: space-between; font-size: 15px; color: var(--label-2); margin-bottom: 10px; }
+  .field .row b { color: var(--label); }
+  select.field-input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--label-2) 50%), linear-gradient(135deg, var(--label-2) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 3px; outline: none; cursor: pointer;
+    background: linear-gradient(90deg, var(--orange) var(--fill, 50%), var(--bg-3) var(--fill, 50%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn.go { background: var(--orange); color: #fff; width: 100%; margin-top: 14px; min-height: 54px; }
+  .btn.light { background: var(--label); color: var(--bg-1); }
+  .stat { font-size: 15px; margin-top: 12px; color: var(--label-2); }
+  .stat b { color: var(--label); }
+  .warn { font-size: 14px; font-weight: 600; color: var(--orange-text); margin-top: 10px; line-height: 1.4; }
+  .foot { padding: 16px; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; }
+  .foot p { flex-basis: 100%; margin: 6px 0 0; font-size: 12px; color: var(--label-3); }
+  .handle { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 6px solid var(--orange); box-shadow: 0 2px 8px rgba(0,0,0,.6); cursor: grab; touch-action: none; }
+  /* the chicken's pub, admin only: a tag that sits on top of that pub's pin */
+  .secret-tag { width: max-content; display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: var(--orange); color: #fff;
+    font-size: 13px; font-weight: 700; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.5); pointer-events: none; position: relative; }
+  .secret-tag img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+  .secret-tag::after { content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 0; border-top-color: var(--orange); }
+  .place .btn.primary { grid-column: 1 / -1; }
+
+  @media (min-width: 900px) {
+    body { overflow: hidden; }
+    .mapwrap { inset: 0; height: auto; }
+    .ctrls { right: 16px; bottom: 24px; }
+    .panel { position: fixed; left: 16px; top: 104px; bottom: 16px; width: 400px; margin: 0; min-height: 0; border-radius: 22px; overflow-y: auto; box-shadow: var(--shadow); }
+    .panel .grip { display: none; }
+  }
+</style>
+</head>
+<body>
+<!-- First open: choose the admin password. Afterwards: sign in. -->
+<div class="gate" id="gate">
+  <form id="gateForm" autocomplete="on">
+    <img src="mascot.png" alt="">
+    <h1 id="gateTitle">Checking…</h1>
+    <p id="gateText"></p>
+    <input type="text" name="username" value="Chicken Run admin" autocomplete="username" hidden>
+    <label id="pw1Label">Password<input class="field-input" type="password" id="pw1" required minlength="8"></label>
+    <label id="pw2Label" hidden>Type it again<input class="field-input" type="password" id="pw2" minlength="8" autocomplete="new-password"></label>
+    <button class="btn go" id="gateBtn" type="submit">Continue</button>
+    <div class="err" id="gateErr" role="alert"></div>
+    <a class="back" href="./">Back to the game</a>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <div class="mapwrap"><div id="map"></div></div>
+  <header class="top">
+    <img class="face" src="mascot.png" alt="">
+    <div class="top-text"><strong>Chicken Run</strong><span id="statusLine">Loading…</span></div>
+    <div class="pot"><b id="pot">€0</b><span>in the pot</span></div>
+    <div class="bar"><i id="bar"></i></div>
+  </header>
+
+  <main class="panel">
+    <span class="grip" aria-hidden="true"></span>
+    <section class="sec">
+      <h2>The chicken's pub</h2>
+      <p>Only you can see this. Search for it, or tap its pin on the map.</p>
+      <div class="secret none" id="secret">Not set yet</div>
+      <input class="field-input" type="text" id="pubSearch" list="pubOptions" placeholder="Search pubs" autocomplete="off" enterkeyhint="done">
+      <datalist id="pubOptions"></datalist>
+      <div class="row-between">
+        <label><input type="checkbox" id="showSecret" checked> Show on my map</label>
+        <button class="link" id="clearSecret" type="button" hidden>Clear</button>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2>The pot</h2>
+      <p>Everyone sees this in the top right of their screen.</p>
+      <div class="pot-now"><b id="potNow">€0</b><span>right now</span></div>
+      <div class="pot-edit">
+        <div class="euro"><input class="field-input" type="number" id="potInput" inputmode="decimal" min="0" step="0.5" aria-label="New pot amount in euro"></div>
+      </div>
+      <div class="quick">
+        <button type="button" data-d="-10">−€10</button><button type="button" data-d="-5">−€5</button>
+        <button type="button" data-d="5">+€5</button><button type="button" data-d="10">+€10</button>
+      </div>
+      <button class="btn go" id="savePot" type="button">Update the pot</button>
+      <div class="err" id="potErr" role="alert"></div>
+    </section>
+
+    <section class="sec">
+      <h2>Next zone</h2>
+      <p>Each new zone lands at a random spot that always contains the chicken's pub, but never centred on it. Drag the orange handle to adjust it.</p>
+      <div class="grid2">
+        <button class="btn" id="shrink30" type="button">Shrink 30%</button>
+        <button class="btn" id="gen" type="button">New random spot</button>
+      </div>
+      <div class="field">
+        <div class="row"><span>Radius</span><b id="radiusOut">–</b></div>
+        <input id="radius" type="range" min="100" max="3000" step="25" value="1000" aria-label="Next zone radius">
+      </div>
+      <div class="stat"><b id="planCount">–</b> pubs in the next zone, <b id="inCount">–</b> in the current one</div>
+      <div class="warn" id="planWarn" hidden></div>
+      <div class="field">
+        <div class="row"><span>Close over</span></div>
+        <select class="field-input" id="duration">
+          <option value="0">Instantly</option><option value="60">1 minute</option><option value="120">2 minutes</option>
+          <option value="300" selected>5 minutes</option><option value="600">10 minutes</option><option value="900">15 minutes</option>
+          <option value="1800">30 minutes</option><option value="3600">1 hour</option>
+        </select>
+      </div>
+      <button class="btn go" id="apply" type="button">Start closing</button>
+      <div class="err" id="applyErr" role="alert"></div>
+    </section>
+
+    <section class="sec">
+      <h2>New game</h2>
+      <p>Puts a fresh starting zone over the city centre, placed at random around the chicken's pub.</p>
+      <div class="field">
+        <div class="row"><span>Starting radius</span><b id="startOut">1.5 km</b></div>
+        <input id="startRadius" type="range" min="500" max="3000" step="50" value="1500" aria-label="Starting zone radius">
+      </div>
+      <button class="btn light wide" id="newGame" type="button" style="margin-top:14px">Reset the starting zone</button>
+    </section>
+
+    <div class="foot">
+      <a class="link" href="./" target="_blank">Open the player view</a>
+      <button class="link" id="changePw" type="button">Change password</button>
+      <button class="link" id="signout" type="button">Sign out</button>
+      <p id="status"></p>
+      <p class="demo" id="demo" hidden>Demo mode: changes only reach other tabs in this browser.</p>
+    </div>
+  </main>
+
+  <!-- tap a pin -->
+  <section class="place" id="place" hidden aria-labelledby="placeName">
+    <button class="round close" id="placeClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <h2 id="placeName"></h2>
+    <p id="placeAddr"></p>
+    <div class="place-actions"><button class="btn primary" id="placeHide" type="button"><span>Hide the chicken here</span></button></div>
+  </section>
+</div>
+
+<script>
+const { $, zoneAt, smartCircle, dist, fmtDuration, fmtRadius, fmtMoney, CITY, ll, el } = PZ;
+const EDGE = 40;   // the chicken's pub always stays at least 40 m inside the zone edge
+let map, ready, zl = null, pubs, secret = null, zone = null, plan = null, placeId = null;
+const PAD = innerWidth >= 900 ? { top: 110, bottom: 40, left: 440, right: 80 } : { top: 100, bottom: 50, left: 24, right: 24 };
+
+// ---------- gate: first-time setup or sign in ----------
+let mode = 'signin';
+async function boot() {
+  $('demo').hidden = Backend.live;
+  // Demo mode only (no Supabase configured): admin.html?preview opens without a password, for trying things out.
+  if (!Backend.live && new URLSearchParams(location.search).has('preview')) return openApp();
+  try {
+    if (await Backend.session() && await Backend.isAdmin()) return openApp();
+    mode = (await Backend.adminExists()) ? 'signin' : 'setup';
+  } catch (e) { $('gateTitle').textContent = 'Couldn’t reach the game'; $('gateErr').textContent = e.message; return; }
+  const setup = mode === 'setup';
+  $('gateTitle').textContent = setup ? 'Create the admin password' : 'Admin sign in';
+  $('gateText').textContent = setup
+    ? 'This is the first time the admin page has been opened. Choose a password that only the chicken knows. Nobody else will be able to open this page, and the password can’t be seen by anyone, including whoever built the site.'
+    : 'Only the chicken can open this page. Players don’t need to sign in.';
+  $('pw2Label').hidden = !setup;
+  $('pw1').autocomplete = setup ? 'new-password' : 'current-password';
+  $('gateBtn').textContent = setup ? 'Create password' : 'Sign in';
+  $('pw1').focus();
+}
+$('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('gateErr').textContent = '';
+  const pw = $('pw1').value;
+  try {
+    if (mode === 'setup') {
+      if (pw !== $('pw2').value) throw new Error('The two passwords don’t match.');
+      await Backend.createAdmin(pw);
+    } else await Backend.signIn(pw);
+    if (!(await Backend.isAdmin())) throw new Error('That account isn’t the admin.');
+    openApp();
+  } catch (err) { $('gateErr').textContent = err.message; }
+});
+$('signout').onclick = async () => { await Backend.signOut(); location.reload(); };
+$('changePw').onclick = async () => {
+  const pw = prompt('New admin password (at least 8 characters):'); if (!pw) return;
+  try { await Backend.changePassword(pw); alert('Password changed.'); } catch (e) { alert(e.message); }
+};
+
+function openApp() {
+  $('gate').hidden = true; $('app').hidden = false;
+  ({ map, ready } = PZ.createMap({ basemap: new URLSearchParams(location.search).get('map') || 'dark', look: { ...PZ.LOOK_GREY, plan: '#cc5500' } }));
+  map._crPad = PAD;
+  pubs = PZ.createPubLayer(map, { onPick: openPlace });
+  pubs.onCount((inside) => $('inCount').textContent = inside);
+  PZ.addControls(map, { getZone: () => zone && zoneAt(zone), parent: document.querySelector('.mapwrap') });
+  wire();
+  start();
+}
+
+// ---------- tap a pin: hide the chicken here ----------
+function openPlace(p) {
+  placeId = p.id;
+  $('placeName').textContent = p.name;
+  $('placeAddr').textContent = [p.address, zone && !p.inside ? 'Outside the current zone' : ''].filter(Boolean).join('. ');
+  const here = secret?.pub_id === p.id;
+  $('placeHide').querySelector('span').textContent = here ? 'The chicken is here' : 'Hide the chicken here';
+  $('placeHide').classList.toggle('done', here);
+  $('place').hidden = false;
+}
+function closePlace() { placeId = null; $('place').hidden = true; pubs.clearActive(); }
+
+// ---------- the chicken's pub ----------
+const holdsChicken = (c, r) => !!secret && dist(c, secret) <= r - EDGE;
+let secretPin;
+function renderSecret() {
+  const box = $('secret'); box.replaceChildren();
+  if (secret) box.append(Object.assign(el('img'), { src: 'mascot.png', alt: '' }), el('span', '', secret.pub_name));
+  else box.textContent = 'Not set yet';
+  box.classList.toggle('none', !secret);
+  $('clearSecret').hidden = !secret;
+  if (secret && zone) {
+    const z = zoneAt(zone);
+    if (!holdsChicken(z.center, z.radius)) {
+      // Players only search inside the zone, so a chicken outside it could never be found.
+      box.classList.add('none');
+      box.append(el('small', '', 'Players can only search inside the zone, and this pub is outside it, so nobody could find the chicken.'));
+      const fix = el('button', 'btn go', 'Move the zone to include this pub'); fix.type = 'button';
+      fix.onclick = () => $('newGame').click();
+      box.append(fix);
+    }
+  }
+  if (secret && $('showSecret').checked) secretPin.setLngLat(ll(secret)).addTo(map); else secretPin.remove();
+  checkPlan();
+}
+async function setSecret(p) {
+  secret = { pub_id: p.id, pub_name: p.name, lat: p.lat, lng: p.lng };
+  try { await Backend.saveSecret(secret); } catch (e) { alert('Couldn’t save the chicken’s pub: ' + e.message); }
+  closePlace(); renderSecret();
+}
+const optionLabel = (p) => p.name + (p.street ? ` (${p.street})` : '');
+function fillPubOptions() {
+  const dl = $('pubOptions'); dl.replaceChildren();
+  [...pubs.all()].sort((a, b) => a.name.localeCompare(b.name)).forEach(p => { const o = document.createElement('option'); o.value = optionLabel(p); dl.append(o); });
+}
+
+// ---------- next zone preview ----------
+let handle, lastGood = null;
+function setFill(r) { r.style.setProperty('--fill', ((r.value - r.min) / (r.max - r.min) * 100) + '%'); }
+function drawPlan(moveHandle = true) {
+  if (!plan) { zl?.plan(null); handle.remove(); $('planCount').textContent = '–'; checkPlan(); return; }
+  zl.plan(plan.center, plan.radius);
+  if (moveHandle) handle.setLngLat(ll(plan.center)).addTo(map);
+  $('radius').value = plan.radius; setFill($('radius'));
+  $('radiusOut').textContent = fmtRadius(plan.radius);
+  $('planCount').textContent = pubs.countIn(plan.center, plan.radius);
+  checkPlan();
+}
+function checkPlan() {
+  const w = [];
+  if (plan) {
+    if (!secret) w.push('Pick the chicken’s pub first so the zone can be placed around it.');
+    else {
+      const d = dist(plan.center, secret);
+      if (d > plan.radius) w.push('The chicken is outside this zone.');
+      else if (d < plan.radius * 0.2) w.push('The chicken is close to the middle, which could give them away.');
+      else if (plan.radius - d < EDGE) w.push('The chicken is right on the edge.');
+    }
+    const cur = zone && zoneAt(zone);
+    if (cur && dist(plan.center, cur.center) + plan.radius > cur.radius + 1) w.push('This zone goes outside the current one.');
+  }
+  $('planWarn').hidden = !w.length; $('planWarn').textContent = w.join(' ');
+}
+function generate(radius) {
+  const cur = zoneAt(zone);
+  radius = Math.max(100, Math.min(radius, cur.radius));
+  if (!secret) { plan = { center: cur.center, radius }; drawPlan(); return; }
+  radius = Math.max(radius, EDGE * 3);
+  const c = smartCircle({ secret, r: radius, within: cur, margin: EDGE }) || smartCircle({ secret, r: radius, margin: EDGE });
+  plan = { center: c, radius }; drawPlan();
+}
+
+// ---------- wiring ----------
+function wire() {
+  const tag = el('div', 'secret-tag');
+  tag.append(Object.assign(el('img'), { src: 'mascot.png', alt: '' }), el('span', '', 'The chicken is here'));
+  tag.title = 'Only you can see this';
+  secretPin = new maplibregl.Marker({ element: tag, anchor: 'bottom', offset: [0, -44] });
+  handle = new maplibregl.Marker({ element: el('div', 'handle'), draggable: true });
+  handle.on('dragstart', () => { lastGood = plan && { ...plan.center }; });
+  handle.on('drag', () => {
+    const p = handle.getLngLat(), c = { lat: p.lat, lng: p.lng };
+    if (secret && !holdsChicken(c, plan.radius)) { if (lastGood) handle.setLngLat(ll(lastGood)); return; }   // never leave the chicken out
+    lastGood = c; plan.center = c; drawPlan(false);
+  });
+
+  $('placeClose').onclick = closePlace;
+  $('placeHide').onclick = () => { const p = pubs.get(placeId); if (p) setSecret(p); };
+  $('showSecret').onchange = renderSecret;
+  $('clearSecret').onclick = async () => {
+    if (!confirm('Clear the chicken’s pub? You’ll need to pick a new one before moving the zone.')) return;
+    try { await Backend.saveSecret({ pub_id: null, pub_name: null, lat: null, lng: null }); } catch (e) { alert(e.message); return; }
+    secret = null; plan = null; drawPlan(); renderSecret();
+  };
+  $('pubSearch').addEventListener('change', (e) => {
+    const p = pubs.all().find(p => optionLabel(p) === e.target.value);
+    if (p) { setSecret(p); e.target.value = ''; e.target.blur(); }
+  });
+
+  // pot
+  document.querySelectorAll('.quick button').forEach(b => b.onclick = () => {
+    const v = Math.max(0, (parseFloat($('potInput').value) || 0) + Number(b.dataset.d));
+    $('potInput').value = v;
+  });
+  $('savePot').onclick = async () => {
+    $('potErr').textContent = '';
+    const v = parseFloat($('potInput').value);
+    if (!(v >= 0)) { $('potErr').textContent = 'Enter an amount in euro, like 120 or 37.50.'; return; }
+    try { zone = await Backend.savePot(v); tick(true); $('savePot').textContent = 'Updated'; setTimeout(() => $('savePot').textContent = 'Update the pot', 1500); }
+    catch (e) { $('potErr').textContent = e.message; }
+  };
+
+  // next zone
+  $('gen').onclick = () => generate(plan ? plan.radius : Math.round(zoneAt(zone).radius * 0.7 / 25) * 25);
+  $('shrink30').onclick = () => generate(Math.round(zoneAt(zone).radius * 0.7 / 25) * 25);
+  $('radius').addEventListener('input', (e) => {
+    setFill(e.target);
+    if (!plan) { generate(+e.target.value); return; }
+    plan.radius = +e.target.value;
+    if (secret && !holdsChicken(plan.center, plan.radius)) { generate(plan.radius); return; }
+    drawPlan(false);
+  });
+  $('apply').onclick = async () => {
+    $('applyErr').textContent = '';
+    if (!plan) { $('applyErr').textContent = 'Make a next zone first: tap Shrink 30% or New random spot.'; return; }
+    if (!secret) { $('applyErr').textContent = 'Pick the chicken’s pub first.'; return; }
+    if (!holdsChicken(plan.center, plan.radius)) { $('applyErr').textContent = 'The chicken’s pub must be inside the next zone. Tap New random spot.'; return; }
+    const cur = zoneAt(zone);
+    if (!holdsChicken(cur.center, cur.radius)) { $('applyErr').textContent = 'The chicken is outside the current zone. Use Reset the starting zone first.'; return; }
+    const secs = +$('duration').value, label = $('duration').selectedOptions[0].textContent.toLowerCase();
+    if (!confirm(`Shrink the zone to ${fmtRadius(plan.radius)}, ${secs ? 'over ' + label : 'instantly'}? Every player sees this straight away.`)) return;
+    const t = Date.now();
+    try {
+      zone = await Backend.saveZone({
+        from_lat: cur.center.lat, from_lng: cur.center.lng, from_radius: cur.radius,
+        to_lat: plan.center.lat, to_lng: plan.center.lng, to_radius: plan.radius,
+        shrink_start: new Date(t).toISOString(), shrink_end: new Date(t + secs * 1000).toISOString(),
+      });
+      plan = null; drawPlan(); tick(true);
+    } catch (e) { $('applyErr').textContent = e.message; }
+  };
+
+  // new game
+  $('startRadius').addEventListener('input', (e) => { setFill(e.target); $('startOut').textContent = fmtRadius(+e.target.value); });
+  setFill($('startRadius'));
+  $('newGame').onclick = async () => {
+    if (!secret) { alert('Pick the chicken’s pub first, so the zone can be placed around it.'); return; }
+    if (!confirm('Put a new starting zone around the chicken’s pub? It changes for every player straight away.')) return;
+    const r = +$('startRadius').value;
+    const c = smartCircle({ secret, r, centerNear: { center: CITY, radius: 700 }, margin: EDGE }) || smartCircle({ secret, r, margin: EDGE });
+    const now = new Date().toISOString();
+    try {
+      zone = await Backend.saveZone({ from_lat: c.lat, from_lng: c.lng, from_radius: r, to_lat: c.lat, to_lng: c.lng, to_radius: r, shrink_start: now, shrink_end: now });
+      plan = null; drawPlan(); tick(true); renderSecret(); PZ.flyIn(map, c, r, { padding: PAD, animate: true });
+    } catch (e) { alert(e.message); }
+  };
+}
+
+// ---------- loop ----------
+let lastKey = '', lastPot = null;
+function tick(force) {
+  if (!zone || !zl) return;
+  const z = zoneAt(zone);
+  const key = `${z.center.lat.toFixed(6)},${z.center.lng.toFixed(6)},${z.radius.toFixed(1)},${z.target.radius}`;
+  if (force === true || key !== lastKey) { lastKey = key; zl.draw(z.center, z.radius, z.target); pubs.setZone(z); checkPlan(); }
+  document.body.dataset.phase = z.closing ? 'closing' : 'holding';
+  const size = z.radius >= 1000 ? `${(z.radius / 1000).toFixed(1)} km` : `${Math.round(z.radius)} m`;
+  $('statusLine').textContent = z.closing ? `Zone closing, ${fmtDuration(z.remainingMs)} left` : `Zone holding at ${size}`;
+  const s0 = Date.parse(zone.shrink_start), e0 = Date.parse(zone.shrink_end);
+  $('bar').style.transform = `scaleX(${z.closing ? 1 - (Date.now() - s0) / (e0 - s0) : 0})`;
+  $('radius').max = Math.max(100, Math.floor(z.radius / 25) * 25);
+  const pot = Number(zone.pot) || 0;
+  if (pot !== lastPot) {
+    const typing = document.activeElement === $('potInput');
+    lastPot = pot; $('pot').textContent = fmtMoney(pot); $('potNow').textContent = fmtMoney(pot);
+    if (!typing) $('potInput').value = pot;
+  }
+}
+
+async function start() {
+  try { [zone, secret] = await Promise.all([Backend.getZone(), Backend.getSecret()]); }
+  catch (e) { $('statusLine').textContent = 'Couldn’t load: ' + e.message; return; }
+  await ready;
+  zl = PZ.createZoneLayer(map);
+  const z = zoneAt(zone);
+  PZ.flyIn(map, z.center, z.radius, { padding: PAD });
+  renderSecret(); tick(true);
+  setInterval(tick, 250);
+  Backend.subscribe(row => { zone = row; tick(true); });
+  await pubs.load();
+  fillPubOptions();
+  const r = Math.round(z.radius * 0.7 / 25) * 25;
+  $('radius').value = r; setFill($('radius')); $('radiusOut').textContent = fmtRadius(r);
+}
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#1c1c1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Chicken Run</title>
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css?v=45">
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js?v=45"></script>
+<script src="app.js?v=45"></script>
+<script src="backend.js?v=45"></script>
+<script src="viewer.js?v=45"></script>
+</head>
+<body>
+<div id="map"></div>
+
+<!-- Loading -->
+<div class="splash" id="splash" aria-hidden="true">
+  <img class="mascot" src="mascot.png" alt="">
+  <strong>Chicken Run</strong>
+  <span id="splashText">Finding the chicken…</span>
+</div>
+
+<!-- Top: who, the zone, the pot -->
+<header class="top">
+  <img class="face mascot" src="mascot.png" alt="The chicken">
+  <div class="top-text">
+    <strong>Chicken Run</strong>
+    <span id="statusLine">Connecting…</span>
+  </div>
+  <div class="pot" aria-label="Money in the pot">
+    <b id="pot">€0</b>
+    <span>in the pot</span>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+</header>
+<div class="alert" id="alert" role="alert" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="assertive"><img class="mascot" src="mascot.png" alt=""><span id="toastText"></span></div>
+
+<!-- Bottom sheet: the pubs to check -->
+<section class="sheet" id="sheet" data-state="peek" aria-label="Pubs to check">
+  <div class="sheet-handle" id="sheetHandle">
+    <span class="grip" aria-hidden="true"></span>
+    <div class="sheet-title">
+      <div class="sheet-heading">
+        <h2 id="sheetCount">Finding pubs…</h2>
+        <p id="sheetSub">Nearest the middle of the zone first</p>
+      </div>
+      <button class="round" id="sheetToggle" aria-expanded="false" aria-controls="pubs" aria-label="Show or hide the list">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="sheet-tools">
+    <div class="seg" role="group" aria-label="Sort the list">
+      <button id="sortMe" aria-pressed="false">Nearest me</button>
+      <button id="sortMiddle" aria-pressed="true">Zone middle</button>
+    </div>
+    <label class="chip"><input type="checkbox" id="hideSearched"> Hide visited</label>
+  </div>
+  <ul id="pubs"></ul>
+  <footer class="sheet-foot">
+    <label class="row" id="wakeRow"><input type="checkbox" id="wake"> <span>Stop my screen going to sleep<small>Keeps the map on screen while you walk between pubs</small></span></label>
+    <div class="row links"><button class="link" id="howTo" type="button">How to play</button><button class="link" id="resetSearched" type="button">Untick all</button><a class="link" href="admin.html">Admin</a></div>
+    <p id="status"></p>
+    <p class="demo" id="demo" hidden>Demo mode: the zone is only shared between tabs in this browser.</p>
+  </footer>
+</section>
+
+<!-- Place card: tap a pin -->
+<section class="place" id="place" hidden aria-labelledby="placeName">
+  <button class="round close" id="placeClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <h2 id="placeName"></h2>
+  <p id="placeAddr"></p>
+  <p id="placeDist" class="dist" hidden></p>
+  <div class="place-actions">
+    <a class="btn" id="placeDir" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z"/></svg><span>Directions</span>
+    </a>
+    <button class="btn primary" id="placeVisit" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg><span>Mark visited</span>
+    </button>
+  </div>
+</section>
+
+<!-- Location: explain before the browser asks, and help if it's blocked -->
+<div class="modal" id="locAsk" hidden role="dialog" aria-modal="true" aria-labelledby="locAskTitle">
+  <div class="modal-card">
+    <div class="modal-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z"/></svg></div>
+    <h2 id="locAskTitle">Show where you are?</h2>
+    <p>Your location puts you on the map and sorts pubs by how close they are. It stays on your phone and nobody else can see it.</p>
+    <button class="btn primary wide" id="locAskYes" type="button">Continue</button>
+    <button class="btn wide" id="locAskNo" type="button">Not now</button>
+  </div>
+</div>
+<div class="modal" id="locHelp" hidden role="dialog" aria-modal="true" aria-labelledby="locHelpTitle">
+  <div class="modal-card">
+    <div class="modal-icon warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z"/><path d="M4 4l16 16"/></svg></div>
+    <h2 id="locHelpTitle">Location is switched off for this site</h2>
+    <p>Your browser won't ask again by itself, so turn it back on here:</p>
+    <ol id="locSteps"></ol>
+    <button class="btn primary wide" id="locRetry" type="button">Try again</button>
+    <button class="btn wide" id="locClose" type="button">Not now</button>
+  </div>
+</div>
+
+<!-- First visit: who you're hunting, and the rules -->
+<div class="intro" id="intro" hidden role="dialog" aria-modal="true" aria-labelledby="introTitle">
+  <div class="intro-card">
+    <img class="intro-img" src="chicken-hero.jpg" alt="The chicken you're hunting for">
+    <div class="intro-body">
+      <h1 id="introTitle">Find this chicken</h1>
+      <ol>
+        <li><span><b>He's hiding in one pub</b> inside the white circle.</span></li>
+        <li><span><b>The circle shrinks</b> through the night. Pubs left outside it are out of the game.</span></li>
+        <li><span><b>Tick off each pub</b> once you've checked it, so you know where's left.</span></li>
+      </ol>
+      <button class="intro-go" id="introGo" type="button">Start hunting</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Shows every time the game is freshly opened (not on every reload while you're playing).
+  const intro = document.getElementById('intro'), KEY = 'chickenrun.introShown';
+  const open = () => { intro.hidden = false; document.getElementById('introGo').focus(); };
+  const close = () => { intro.hidden = true; try { sessionStorage.setItem(KEY, '1'); } catch {} };
+  let seen = false; try { seen = !!sessionStorage.getItem(KEY); } catch {}
+  if (!seen) open();
+  document.getElementById('introGo').onclick = close;
+  intro.addEventListener('click', (e) => { if (e.target === intro) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !intro.hidden) close(); });
+  document.getElementById('howTo').onclick = open;
+})();
+startViewer({
+  basemap: new URLSearchParams(location.search).get('map') || 'dark',
+  look: PZ.LOOK_GREY,
+});
+</script>
+</body>
+</html>

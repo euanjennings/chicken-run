@@ -1,0 +1,5 @@
+# old design mock-ups and local tooling aren't part of the site
+designs/
+.claude/
+supabase/
+README.md
