@@ -18,7 +18,8 @@ create table if not exists public.zone (
   pot          numeric(10,2) not null default 0   -- money left in the pot, shown to everyone
 );
 alter table public.zone add column if not exists pot numeric(10,2) not null default 0;
-alter table public.zone add column if not exists game text;   -- changes on every New game, so players' ticks reset
+alter table public.zone add column if not exists game text;
+alter table public.zone add column if not exists hidden jsonb not null default '[]'::jsonb;  -- pubs the chicken took out of the game   -- changes on every New game, so players' ticks reset
 insert into public.zone (id, from_lat, from_lng, from_radius, to_lat, to_lng, to_radius)
 values (1, 52.6638, -8.6267, 1500, 52.6638, -8.6267, 1500)
 on conflict (id) do nothing;

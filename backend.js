@@ -19,7 +19,7 @@ function defaultZone() {
   const { lat, lng } = window.PZ.CITY;
   return { from_lat: lat, from_lng: lng, from_radius: 1500, to_lat: lat, to_lng: lng, to_radius: 1500, shrink_start: now(), shrink_end: now(), pot: 0 };
 }
-const ZONE_COLS = 'from_lat,from_lng,from_radius,to_lat,to_lng,to_radius,shrink_start,shrink_end,updated_at,pot,game';
+const ZONE_COLS = 'from_lat,from_lng,from_radius,to_lat,to_lng,to_radius,shrink_start,shrink_end,updated_at,pot,game,hidden';
 const local = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },

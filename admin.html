@@ -10,12 +10,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=51">
+<link rel="stylesheet" href="style.css?v=53">
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=51"></script>
-<script src="app.js?v=51"></script>
-<script src="backend.js?v=51"></script>
+<script src="config.js?v=53"></script>
+<script src="app.js?v=53"></script>
+<script src="backend.js?v=53"></script>
 <style>
   body { overflow: auto; }
   /* sign in / first-time setup */
@@ -87,6 +87,26 @@
   .secret-tag::after { content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 0; border-top-color: var(--orange); }
   .place .btn.primary { grid-column: 1 / -1; }
 
+  /* pubs in the game */
+  .pg-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .pg-bar input { flex: 1; }
+  .pg-bar span { font-size: 14px; color: var(--label-2); white-space: nowrap; }
+  .pg { list-style: none; margin: 0 0 6px; padding: 0; max-height: 46vh; overflow-y: auto; border-top: 1px solid var(--sep); }
+  .pg li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--sep); }
+  .pg li.none { color: var(--label-2); font-size: 15px; border: 0; }
+  .pg .n { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .pg .n b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pg .n span { font-size: 13px; color: var(--label-2); }
+  .pg li.off .n b { color: var(--label-3); text-decoration: line-through; }
+  .switch { position: relative; width: 52px; height: 32px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+  .switch i { position: absolute; inset: 0; border-radius: 999px; background: var(--bg-3); transition: background .2s; pointer-events: none; }
+  .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .switch input:checked + i { background: #30d158; }
+  .switch input:checked + i::after { transform: translateX(20px); }
+  .switch input:disabled + i { opacity: .5; }
+  .switch input:focus-visible + i { outline: 2px solid var(--orange-text); outline-offset: 2px; }
+
   /* teams */
   .teams { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   .teams li { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-radius: 12px; cursor: pointer; }
@@ -149,6 +169,18 @@
         <label><input type="checkbox" id="showSecret" checked> Show on my map</label>
         <button class="link" id="clearSecret" type="button" hidden>Clear</button>
       </div>
+    </section>
+
+    <section class="sec">
+      <h2>Pubs in the game</h2>
+      <p>Every pub inside the zone. Switch off any that shouldn't count, like ones that are closed or private. Players won't see them, and they stay off as the zone shrinks.</p>
+      <div class="pg-bar">
+        <input class="field-input" type="search" id="pgSearch" placeholder="Find a pub" autocomplete="off">
+        <span id="pgCount"></span>
+      </div>
+      <ul class="pg" id="pgList"></ul>
+      <button class="link" id="pgAll" type="button" hidden>Switch every pub back on</button>
+      <div class="err" id="pgErr" role="alert"></div>
     </section>
 
     <section class="sec">
@@ -273,7 +305,8 @@ function openApp() {
   $('gate').hidden = true; $('app').hidden = false;
   ({ map, ready } = PZ.createMap({ basemap: new URLSearchParams(location.search).get('map') || 'dark', look: { ...PZ.LOOK_GREY, plan: '#cc5500' } }));
   map._crPad = PAD;
-  pubs = PZ.createPubLayer(map, { onPick: openPlace });
+  pubs = PZ.createPubLayer(map, { onPick: openPlace, admin: true });
+  pubs.onChange(() => renderPubSwitches());
   pubs.onCount((inside) => $('inCount').textContent = inside);
   PZ.addControls(map, { getZone: () => zone && zoneAt(zone), parent: document.querySelector('.mapwrap') });
   wire();
@@ -284,7 +317,7 @@ function openApp() {
 function openPlace(p) {
   placeId = p.id;
   $('placeName').textContent = p.name;
-  $('placeAddr').textContent = [p.address, zone && !p.inside ? 'Outside the current zone' : ''].filter(Boolean).join('. ');
+  $('placeAddr').textContent = [p.address, hidden.has(p.id) ? 'Switched off for players' : '', zone && !p.inZone ? 'Outside the current zone' : ''].filter(Boolean).join('. ');
   const here = secret?.pub_id === p.id;
   $('placeHide').querySelector('span').textContent = here ? 'The chicken is here' : 'Hide the chicken here';
   $('placeHide').classList.toggle('done', here);
@@ -315,9 +348,11 @@ function renderSecret() {
   if (secret && $('showSecret').checked) secretPin.setLngLat(ll(secret)).addTo(map); else secretPin.remove();
   checkPlan();
   if (teamList.length) renderTeams();
+  if (pubs) renderPubSwitches();          // the chicken's pub switch locks straight away
 }
 async function setSecret(p) {
   secret = { pub_id: p.id, pub_name: p.name, lat: p.lat, lng: p.lng };
+  if (hidden.has(p.id)) setHidden(p.id, false);     // the chicken's pub always counts
   try { await Backend.saveSecret(secret); } catch (e) { alert('Couldn’t save the chicken’s pub: ' + e.message); }
   closePlace(); renderSecret();
 }
@@ -377,6 +412,8 @@ function wire() {
     lastGood = c; plan.center = c; drawPlan(false);
   });
 
+  $('pgSearch').addEventListener('input', renderPubSwitches);
+  $('pgAll').onclick = () => { if (!confirm('Switch every pub back on for players?')) return; [...hidden].forEach(id => setHidden(id, false)); };
   $('placeClose').onclick = closePlace;
   $('placeHide').onclick = () => { const p = pubs.get(placeId); if (p) setSecret(p); };
   $('showSecret').onchange = renderSecret;
@@ -447,6 +484,45 @@ function wire() {
       plan = null; drawPlan(); tick(true); renderSecret(); PZ.flyIn(map, c, r, { padding: PAD, animate: true });
     } catch (e) { alert(e.message); }
   };
+}
+
+// ---------- pubs in the game ----------
+let hidden = new Set(), saveHiddenTimer = null;
+function renderPubSwitches() {
+  const q = $('pgSearch').value.trim().toLowerCase();
+  const rows = pubs.zoneRows();
+  const shown = rows.filter(p => !hidden.has(p.id)).length;
+  $('pgCount').textContent = `${shown} of ${rows.length} on`;
+  $('pgAll').hidden = !hidden.size;
+  const ul = $('pgList'), keep = ul.scrollTop; ul.replaceChildren();
+  const list = q ? rows.filter(p => p.name.toLowerCase().includes(q) || (p.street || '').toLowerCase().includes(q)) : rows;
+  if (!list.length) ul.append(el('li', 'none', rows.length ? 'No pubs match that.' : 'No pubs are inside the zone.'));
+  for (const p of list) {
+    const off = hidden.has(p.id), isChicken = secret?.pub_id === p.id;
+    const li = el('li', off ? 'off' : '');
+    const n = el('span', 'n'); n.append(el('b', '', p.name), el('span', '', isChicken ? 'The chicken is here, so it stays on' : (p.street || (p.type === 'pub' ? 'Pub' : 'Bar'))));
+    const sw = el('label', 'switch'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !off; cb.disabled = isChicken;
+    cb.setAttribute('aria-label', `${p.name}: ${off ? 'off' : 'on'} for players`);
+    cb.onchange = () => setHidden(p.id, !cb.checked);
+    sw.append(cb, el('i'));
+    n.onclick = () => openPlace(p);
+    li.append(n, sw); ul.append(li);
+  }
+  ul.scrollTop = keep;
+}
+function setHidden(id, off) {
+  if (off && secret?.pub_id === id) return;          // never hide the chicken's own pub
+  off ? hidden.add(id) : hidden.delete(id);
+  pubs.setExcluded([...hidden]);
+  $('planCount').textContent = plan ? pubs.countIn(plan.center, plan.radius) : '–';
+  renderPubSwitches();
+  clearTimeout(saveHiddenTimer);
+  saveHiddenTimer = setTimeout(async () => {      // flicking several switches quickly = one save
+    $('pgErr').textContent = '';
+    try { zone = await Backend.saveZone({ hidden: [...hidden] }); }
+    catch (e) { $('pgErr').textContent = 'Couldn’t save that change: ' + e.message; }
+    saveHiddenTimer = null;
+  }, 500);
 }
 
 // ---------- teams ----------
@@ -539,9 +615,11 @@ async function start() {
   PZ.flyIn(map, z.center, z.radius, { padding: PAD });
   renderSecret(); tick(true);
   setInterval(tick, 250);
-  Backend.subscribe(row => { zone = row; tick(true); });
+  hidden = new Set(zone.hidden || []); pubs.setExcluded([...hidden]);
+  Backend.subscribe(row => { zone = row; if (!saveHiddenTimer) { hidden = new Set(row.hidden || []); pubs.setExcluded([...hidden]); } tick(true); });
   Backend.subscribePlayers(renderTeams);
   await pubs.load();
+  renderPubSwitches();
   fillPubOptions();
   const r = Math.round(z.radius * 0.7 / 25) * 25;
   $('radius').value = r; setFill($('radius')); $('radiusOut').textContent = fmtRadius(r);

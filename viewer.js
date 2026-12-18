@@ -317,6 +317,7 @@ window.startViewer = async (opts = {}) => {
     zl = createZoneLayer(map);
     zone = await zoneP; lastUpdated = zone.updated_at;
     pubs.setGame(zone.game);
+    pubs.setExcluded(zone.hidden);
     const z0 = zoneAt(zone);
     tick();
     flyIn(map, z0.center, z0.radius, { padding: map._crPad });
@@ -327,6 +328,7 @@ window.startViewer = async (opts = {}) => {
       const potUp = Number(row.pot) > Number(zone.pot);
       lastUpdated = row.updated_at; zone = row;
       const newGame = pubs.setGame(row.game);
+      pubs.setExcluded(row.hidden);
       if (newGame) refreshVisits();
       tick();
       if (newGame) { toast('A new game has started. Your ticks have been cleared.', 'warn'); buzz([220, 120, 220]); return; }

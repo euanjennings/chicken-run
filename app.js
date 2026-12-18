@@ -281,7 +281,8 @@ function addPinImages(map, theme) {
  * Pub data + map layers. The page draws its own list from rows(); this module only keeps state
  * and the map in sync. onChange fires when the set of pubs inside the zone (or visited state) changes.
  */
-function createPubLayer(map, { onPick, onToggle, theme } = {}) {
+function createPubLayer(map, { onPick, onToggle, theme, admin = false } = {}) {
+  let excluded = new Set();   // pubs the chicken removed from the game (players never see them)
   let all = [], byId = new Map(), activeId = null, zone = null, includeBars = true, hideVisited = false, me = null;
   let game = '';                                   // ticks are saved per game
   let visited = new Set(store.get(CHECK_KEY) || []);
@@ -290,6 +291,7 @@ function createPubLayer(map, { onPick, onToggle, theme } = {}) {
   let layersReady = false, lastMembership = '';
 
   const visible = (p) => p.type === 'pub' || includeBars;
+  const inGame = (p) => visible(p) && !excluded.has(p.id);
 
   function addLayers() {
     if (layersReady) return;
@@ -343,6 +345,7 @@ function createPubLayer(map, { onPick, onToggle, theme } = {}) {
     const inside = [], outside = [];
     for (const p of all) {
       if (!visible(p)) continue;
+      if (excluded.has(p.id)) { if (admin) outside.push(feat(p)); continue; }   // the admin still sees them, greyed out
       if (hideVisited && visited.has(p.id) && p.id !== activeId) continue;
       (p.inside ? inside : outside).push(feat(p));
     }
@@ -354,7 +357,8 @@ function createPubLayer(map, { onPick, onToggle, theme } = {}) {
   function recompute(force = false) {
     let ids = '', inside = 0, left = 0;
     for (const p of all) {
-      p.inside = visible(p) && !!zone && dist(zone.center, p) <= zone.radius;
+      p.inZone = visible(p) && !!zone && dist(zone.center, p) <= zone.radius;
+      p.inside = p.inZone && !excluded.has(p.id);
       if (p.inside) { ids += p.id + ','; inside++; if (!visited.has(p.id)) left++; }
     }
     countFns.forEach(fn => fn(inside, left));
@@ -428,6 +432,15 @@ function createPubLayer(map, { onPick, onToggle, theme } = {}) {
     load,
     setZone(z) { zone = z; recompute(); },
     setIncludeBars(v) { includeBars = v; recompute(true); },
+    setExcluded(ids) {
+      const next = new Set(ids || []);
+      if (next.size === excluded.size && [...next].every(id => excluded.has(id))) return false;
+      excluded = next; recompute(true); return true;
+    },
+    isExcluded: (id) => excluded.has(id),
+    excludedIds: () => [...excluded],
+    /** admin: every pub inside the zone, including ones taken out of the game */
+    zoneRows: () => all.filter(p => p.inZone).sort((a, b) => a.name.localeCompare(b.name)),
     setHideVisited(v) { hideVisited = v; paint(); changeFns.forEach(fn => fn('filter')); },
     setMe(pos) { me = pos; },
     pick, toggleVisited,
@@ -461,7 +474,7 @@ function createPubLayer(map, { onPick, onToggle, theme } = {}) {
     onChange(fn) { changeFns.push(fn); },
     onCount(fn) { countFns.push(fn); },
     all: () => all,
-    countIn: (c, r) => all.filter(p => visible(p) && dist(c, p) <= r).length,
+    countIn: (c, r) => all.filter(p => inGame(p) && dist(c, p) <= r).length,
   };
 }
 
