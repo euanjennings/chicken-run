@@ -12,13 +12,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=51">
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=45"></script>
-<script src="app.js?v=45"></script>
-<script src="backend.js?v=45"></script>
-<script src="viewer.js?v=45"></script>
+<script src="config.js?v=51"></script>
+<script src="app.js?v=51"></script>
+<script src="backend.js?v=51"></script>
+<script src="viewer.js?v=51"></script>
 </head>
 <body>
 <div id="map"></div>
@@ -67,13 +67,16 @@
     </div>
     <label class="chip"><input type="checkbox" id="hideSearched"> Hide visited</label>
   </div>
+  <div class="sheet-scroll" id="sheetScroll">
   <ul id="pubs"></ul>
   <footer class="sheet-foot">
     <label class="row" id="wakeRow"><input type="checkbox" id="wake"> <span>Stop my screen going to sleep<small>Keeps the map on screen while you walk between pubs</small></span></label>
+    <div class="row team-row"><span>Playing as <b id="teamLabel">–</b></span><span id="shareState" class="share off">Location off</span><button class="link" id="changeTeam" type="button">Change</button></div>
     <div class="row links"><button class="link" id="howTo" type="button">How to play</button><button class="link" id="resetSearched" type="button">Untick all</button><a class="link" href="admin.html">Admin</a></div>
     <p id="status"></p>
     <p class="demo" id="demo" hidden>Demo mode: the zone is only shared between tabs in this browser.</p>
   </footer>
+  </div>
 </section>
 
 <!-- Place card: tap a pin -->
@@ -96,9 +99,9 @@
 <div class="modal" id="locAsk" hidden role="dialog" aria-modal="true" aria-labelledby="locAskTitle">
   <div class="modal-card">
     <div class="modal-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z"/></svg></div>
-    <h2 id="locAskTitle">Show where you are?</h2>
-    <p>Your location puts you on the map and sorts pubs by how close they are. It stays on your phone and nobody else can see it.</p>
-    <button class="btn primary wide" id="locAskYes" type="button">Continue</button>
+    <h2 id="locAskTitle">Share your location with the chicken?</h2>
+    <p>Your team appears on the chicken's map while the game is open, and your list can sort pubs by how close they are. Other teams can't see where you are.</p>
+    <button class="btn primary wide" id="locAskYes" type="button">Share my location</button>
     <button class="btn wide" id="locAskNo" type="button">Not now</button>
   </div>
 </div>
@@ -124,7 +127,17 @@
         <li><span><b>The circle shrinks</b> through the night. Pubs left outside it are out of the game.</span></li>
         <li><span><b>Tick off each pub</b> once you've checked it, so you know where's left.</span></li>
       </ol>
-      <button class="intro-go" id="introGo" type="button">Start hunting</button>
+      <form class="team-form" id="teamForm">
+        <div class="team-picks" id="teamPicks" hidden>
+          <span>Tap your team to join it</span>
+          <div class="chips" id="teamChips"></div>
+          <span>or start a new team</span>
+        </div>
+        <label for="teamName">Your team name</label>
+        <input class="field-input" id="teamName" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="For example, The Egg Hunters" required>
+        <p>The chicken sees where your team is while you play. Other teams can't.</p>
+        <button class="intro-go" id="introGo" type="submit">Start hunting</button>
+      </form>
     </div>
   </div>
 </div>
@@ -133,14 +146,40 @@
 (() => {
   // Shows every time the game is freshly opened (not on every reload while you're playing).
   const intro = document.getElementById('intro'), KEY = 'chickenrun.introShown';
-  const open = () => { intro.hidden = false; document.getElementById('introGo').focus(); };
+  let knownTeams = [];
+  async function loadTeams() {
+    try { knownTeams = await Backend.teamNames(); } catch { knownTeams = []; }
+    const box = document.getElementById('teamChips'); box.replaceChildren();
+    knownTeams.slice(0, 12).forEach(t => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'team-chip'; b.textContent = t;
+      b.onclick = () => { input.value = t; document.querySelectorAll('.team-chip').forEach(x => x.classList.toggle('on', x === b)); };
+      box.append(b);
+    });
+    document.getElementById('teamPicks').hidden = !knownTeams.length;
+  }
+  const open = () => { intro.hidden = false; loadTeams(); };
   const close = () => { intro.hidden = true; try { sessionStorage.setItem(KEY, '1'); } catch {} };
   let seen = false; try { seen = !!sessionStorage.getItem(KEY); } catch {}
+  const TEAM = 'chickenrun.team', input = document.getElementById('teamName');
+  const savedTeam = () => { try { return localStorage.getItem(TEAM) || ''; } catch { return ''; } };
+  input.value = savedTeam();
+  if (!savedTeam()) { seen = false; }                     // no team yet: always ask
   if (!seen) open();
-  document.getElementById('introGo').onclick = close;
-  intro.addEventListener('click', (e) => { if (e.target === intro) close(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !intro.hidden) close(); });
+  document.getElementById('teamForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    let team = input.value.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!team) { input.focus(); return; }
+    // "egg hunters" joins the existing "Egg Hunters" rather than making a second team
+    const same = knownTeams.find(t => t.toLowerCase() === team.toLowerCase());
+    if (same) team = same;
+    try { localStorage.setItem(TEAM, team); } catch {}
+    close();
+    dispatchEvent(new CustomEvent('team-ready', { detail: team }));
+  });
+  intro.addEventListener('click', (e) => { if (e.target === intro && savedTeam()) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !intro.hidden && savedTeam()) close(); });
   document.getElementById('howTo').onclick = open;
+  document.getElementById('changeTeam').onclick = () => { open(); input.select(); };
 })();
 startViewer({
   basemap: new URLSearchParams(location.search).get('map') || 'dark',

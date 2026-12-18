@@ -10,12 +10,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=51">
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=45"></script>
-<script src="app.js?v=45"></script>
-<script src="backend.js?v=45"></script>
+<script src="config.js?v=51"></script>
+<script src="app.js?v=51"></script>
+<script src="backend.js?v=51"></script>
 <style>
   body { overflow: auto; }
   /* sign in / first-time setup */
@@ -87,6 +87,22 @@
   .secret-tag::after { content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 0; border-top-color: var(--orange); }
   .place .btn.primary { grid-column: 1 / -1; }
 
+  /* teams */
+  .teams { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .teams li { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-radius: 12px; cursor: pointer; }
+  .teams li:active { background: var(--bg-2); }
+  .teams li.none { color: var(--label-2); cursor: default; font-size: 15px; padding: 6px 0; }
+  .teams .dot { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; }
+  .teams .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .teams .t b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .teams .t span { font-size: 13px; color: var(--label-2); }
+  .teams .near { font-size: 13px; font-weight: 700; color: var(--orange-text); white-space: nowrap; }
+  .teams li.stale { opacity: .5; }
+  .team-pin { width: max-content; display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--bg-1);
+    box-shadow: 0 0 0 2px var(--c, #0a84ff), 0 3px 10px rgba(0,0,0,.5); font-size: 12px; font-weight: 700; cursor: pointer; }
+  .team-pin i { width: 24px; height: 24px; border-radius: 50%; background: var(--c, #0a84ff); display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 800; color: #fff; }
+  .team-pin.stale { opacity: .5; }
+
   @media (min-width: 900px) {
     body { overflow: hidden; }
     .mapwrap { inset: 0; height: auto; }
@@ -133,6 +149,12 @@
         <label><input type="checkbox" id="showSecret" checked> Show on my map</label>
         <button class="link" id="clearSecret" type="button" hidden>Clear</button>
       </div>
+    </section>
+
+    <section class="sec">
+      <h2>Teams</h2>
+      <p>Where each team is, from their phones. Closest to the chicken first. Tap a team to find them on the map.</p>
+      <ul class="teams" id="teams"><li class="none">No teams have shared their location yet.</li></ul>
     </section>
 
     <section class="sec">
@@ -292,6 +314,7 @@ function renderSecret() {
   }
   if (secret && $('showSecret').checked) secretPin.setLngLat(ll(secret)).addTo(map); else secretPin.remove();
   checkPlan();
+  if (teamList.length) renderTeams();
 }
 async function setSecret(p) {
   secret = { pub_id: p.id, pub_name: p.name, lat: p.lat, lng: p.lng };
@@ -420,11 +443,71 @@ function wire() {
     const c = smartCircle({ secret, r, centerNear: { center: CITY, radius: 700 }, margin: EDGE }) || smartCircle({ secret, r, margin: EDGE });
     const now = new Date().toISOString();
     try {
-      zone = await Backend.saveZone({ from_lat: c.lat, from_lng: c.lng, from_radius: r, to_lat: c.lat, to_lng: c.lng, to_radius: r, shrink_start: now, shrink_end: now });
+      zone = await Backend.saveZone({ from_lat: c.lat, from_lng: c.lng, from_radius: r, to_lat: c.lat, to_lng: c.lng, to_radius: r, shrink_start: now, shrink_end: now, game: Date.now().toString(36) });
       plan = null; drawPlan(); tick(true); renderSecret(); PZ.flyIn(map, c, r, { padding: PAD, animate: true });
     } catch (e) { alert(e.message); }
   };
 }
+
+// ---------- teams ----------
+const TEAM_COLOURS = ['#0a84ff', '#30d158', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#5e5ce6', '#ff9f0a'];
+const colourFor = (id) => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) | 0; return TEAM_COLOURS[Math.abs(h) % TEAM_COLOURS.length]; };
+const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+const ago = (ts) => { const s = (Date.now() - Date.parse(ts)) / 1000; if (s < 60) return 'just now'; const m = Math.round(s / 60); return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+const STALE_MS = 5 * 60 * 1000;
+const teamPins = new Map();
+let teamList = [];
+function renderTeams(list = teamList) {
+  teamList = (list || []).filter(t => t.lat != null && t.team);
+  const live = new Set();
+  const phones = teamList.map(t => ({ ...t, key: t.team.trim().toLowerCase(), d: secret ? dist(t, secret) : null, stale: Date.now() - Date.parse(t.updated_at) > STALE_MS }));
+  // one row per team; the team's position is its member nearest the chicken
+  const teams = new Map();
+  for (const p of phones) {
+    const t = teams.get(p.key) || { key: p.key, team: p.team.trim(), members: [], };
+    t.members.push(p); teams.set(p.key, t);
+  }
+  const rows = [...teams.values()].map(t => {
+    const fresh = t.members.filter(m => !m.stale);
+    const pool = fresh.length ? fresh : t.members;
+    const lead = pool.slice().sort((a, b) => (a.d ?? 0) - (b.d ?? 0))[0];
+    const latest = t.members.reduce((a, b) => Date.parse(a.updated_at) > Date.parse(b.updated_at) ? a : b);
+    return { ...t, lead, latest, d: lead.d, stale: !fresh.length };
+  });
+  rows.sort((a, b) => (a.stale - b.stale) || (a.d != null && b.d != null ? a.d - b.d : Date.parse(b.latest.updated_at) - Date.parse(a.latest.updated_at)));
+  const ul = $('teams'); ul.replaceChildren();
+  if (!rows.length) ul.append(el('li', 'none', 'No teams have shared their location yet.'));
+  for (const p of phones) {
+    live.add(p.id);
+    const c = colourFor(p.key);
+    let pin = teamPins.get(p.id);
+    if (!pin) {
+      const node = el('div', 'team-pin'); node.append(el('i'), el('span'));
+      pin = new maplibregl.Marker({ element: node, anchor: 'left', offset: [-15, 0] }).setLngLat([p.lng, p.lat]).addTo(map);
+      teamPins.set(p.id, pin);
+    }
+    const node = pin.getElement();
+    node.style.setProperty('--c', c);
+    node.querySelector('i').textContent = initials(p.team);
+    node.querySelector('span').textContent = p.team;
+    node.classList.toggle('stale', p.stale);
+    node.title = `${p.team}, seen ${ago(p.updated_at)}`;
+    pin.setLngLat([p.lng, p.lat]);
+  }
+  for (const t of rows) {
+    const c = colourFor(t.key);
+    const li = el('li', t.stale ? 'stale' : '');
+    const dot = el('span', 'dot', initials(t.team)); dot.style.background = c;
+    const n = t.members.length;
+    const txt = el('span', 't'); txt.append(el('b', '', t.team), el('span', '', `${n} phone${n === 1 ? '' : 's'}, seen ${ago(t.latest.updated_at)}`));
+    li.append(dot, txt);
+    if (t.d != null) li.append(el('span', 'near', PZ.fmtDist(t.d)));
+    li.onclick = () => map.easeTo({ center: [t.lead.lng, t.lead.lat], zoom: Math.max(map.getZoom(), 16), padding: PAD });
+    ul.append(li);
+  }
+  for (const [id, pin] of teamPins) if (!live.has(id)) { pin.remove(); teamPins.delete(id); }
+}
+setInterval(() => { if (map) renderTeams(); }, 30000);   // keep "seen x min ago" current
 
 // ---------- loop ----------
 let lastKey = '', lastPot = null;
@@ -457,6 +540,7 @@ async function start() {
   renderSecret(); tick(true);
   setInterval(tick, 250);
   Backend.subscribe(row => { zone = row; tick(true); });
+  Backend.subscribePlayers(renderTeams);
   await pubs.load();
   fillPubOptions();
   const r = Math.round(z.radius * 0.7 / 25) * 25;

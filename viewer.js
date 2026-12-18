@@ -17,7 +17,11 @@ window.startViewer = async (opts = {}) => {
   const buzz = (p) => { try { navigator.vibrate?.(p); } catch {} };
 
   // ---------- pubs ----------
-  const pubs = createPubLayer(map, { onPick: openPlace });
+  const pubs = createPubLayer(map, {
+    onPick: openPlace,
+    // a tick is shared with everyone on your team
+    onToggle: (id, on) => { if (team()) Backend.setVisit(team(), pubs.game(), id, on).catch(() => toast('Couldn’t share that tick with your team. Check your signal.', 'warn')); },
+  });
   pubs.onCount((inside, left) => {
     insideNow = inside; leftNow = left;
     $('sheetCount').textContent = left === inside ? `${inside} pubs to check` : `${left} of ${inside} left to check`;
@@ -36,6 +40,7 @@ window.startViewer = async (opts = {}) => {
   }
   function renderList() {
     const ul = $('pubs');
+    const sc = $('sheetScroll'), keep = sc.scrollTop;
     const rows = pubs.rows(sort);
     ul.replaceChildren();
     if (!rows.length) {
@@ -60,6 +65,7 @@ window.startViewer = async (opts = {}) => {
       frag.append(li);
     }
     ul.append(frag);
+    sc.scrollTop = keep;
   }
   function paintRow(li, p) {
     const done = pubs.isVisited(p.id);
@@ -118,7 +124,7 @@ window.startViewer = async (opts = {}) => {
     locate: true,
     getZone: () => zone && zoneAt(zone),
     onLocate: (pos) => {
-      me = pos; pubs.setMe(pos); checkMe();
+      me = pos; pubs.setMe(pos); checkMe(); share(pos);
       // only re-sort the list when you've actually moved
       if (sort === 'me' && (!lastListMe || dist(lastListMe, pos) > 25)) { lastListMe = pos; renderList(); }
       if (placeId) renderPlace();
@@ -179,6 +185,44 @@ window.startViewer = async (opts = {}) => {
   }
   $('locRetry').onclick = () => { $('locHelp').hidden = true; ctr.locate(); };
   $('locClose').onclick = () => { $('locHelp').hidden = true; };
+
+  // ---------- your team, as the chicken sees it ----------
+  const team = () => { try { return localStorage.getItem('chickenrun.team') || ''; } catch { return ''; } };
+  let lastSent = null, lastSentAt = 0, sharing = false;
+  function share(pos, force = false) {
+    if (!team() || !pos) return;
+    const moved = !lastSent || dist(lastSent, pos) > 15;
+    if (!force && !moved && Date.now() - lastSentAt < 45000) return;   // don't spam: every 15 m or 45 s
+    lastSent = pos; lastSentAt = Date.now();
+    Backend.savePlayer({ team: team(), lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy })
+      .then(() => setShareUI(true))
+      .catch((e) => { setShareUI(false); toast(e.message || 'Couldn’t send your location to the chicken.', 'warn'); });
+  }
+  function setShareUI(on) {
+    sharing = on;
+    $('teamLabel').textContent = team() || 'no team yet';
+    $('shareState').textContent = on ? 'Chicken can see you' : 'Location off';
+    $('shareState').className = 'share ' + (on ? 'on' : 'off');
+  }
+  setShareUI(false);
+  // keep "last seen" fresh for the chicken while the game is open
+  setInterval(() => { if (me && !document.hidden) share(me, true); }, 60000);
+  // your team's shared ticks
+  const refreshVisits = Backend.subscribeVisits(team, () => pubs.game(), (ids) => pubs.replaceVisited(ids));
+  async function joinTeam() {
+    if (!team()) return;
+    try { await Backend.joinTeam(team()); } catch (e) { toast(e.message || 'Couldn’t join your team. Check your signal.', 'warn'); return; }
+    // anything ticked on this phone before joining is shared with the team
+    const mine = pubs.all().filter(p => pubs.isVisited(p.id)).map(p => p.id);
+    await Promise.all(mine.map(id => Backend.setVisit(team(), pubs.game(), id, true).catch(() => {})));
+    refreshVisits();
+  }
+  addEventListener('team-ready', (e) => {
+    joinTeam();
+    setShareUI(sharing);
+    if (me) share(me, true);
+    else askLocation(() => ctr.locate());
+  });
 
   // ---------- sort + filters ----------
   function setSortUI() {
@@ -272,6 +316,7 @@ window.startViewer = async (opts = {}) => {
     await ready;
     zl = createZoneLayer(map);
     zone = await zoneP; lastUpdated = zone.updated_at;
+    pubs.setGame(zone.game);
     const z0 = zoneAt(zone);
     tick();
     flyIn(map, z0.center, z0.radius, { padding: map._crPad });
@@ -280,7 +325,11 @@ window.startViewer = async (opts = {}) => {
       const moved = row.to_lat !== zone.to_lat || row.to_lng !== zone.to_lng || row.to_radius !== zone.to_radius;
       const instant = moved && Date.parse(row.shrink_end) <= Date.parse(row.shrink_start);
       const potUp = Number(row.pot) > Number(zone.pot);
-      lastUpdated = row.updated_at; zone = row; tick();
+      lastUpdated = row.updated_at; zone = row;
+      const newGame = pubs.setGame(row.game);
+      if (newGame) refreshVisits();
+      tick();
+      if (newGame) { toast('A new game has started. Your ticks have been cleared.', 'warn'); buzz([220, 120, 220]); return; }
       if (instant) { toast(`The zone has moved. ${insideNow} pubs inside now.`, 'warn'); buzz([220, 120, 220]); }
       else if (potUp) toast(`The pot is now ${PZ.fmtMoney(Number(row.pot))}.`);
     });
@@ -288,6 +337,7 @@ window.startViewer = async (opts = {}) => {
     const at = await pubs.load();
     $('status').textContent = `Pub data from OpenStreetMap, ${new Date(at).toLocaleDateString()}`;
     renderList();
+    if (team()) joinTeam();
   } catch (err) {
     $('splashText').textContent = err.message || 'Something went wrong loading the game. Reload to try again.';
     return;

@@ -81,7 +81,10 @@ input[type=checkbox] { accent-color: var(--orange); width: 20px; height: 20px; m
 .seg button[aria-pressed=true] { background: #636366; color: var(--label); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .chip { display: flex; align-items: center; gap: 8px; background: var(--bg-2); border-radius: 10px; padding: 0 12px; min-height: 40px; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 
-#pubs { list-style: none; margin: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 8px; border-top: 1px solid var(--sep); }
+/* the list and the settings under it scroll together, so the settings are always reachable */
+.sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--sep); }
+.sheet[data-state=half] .sheet-scroll { padding-bottom: 45dvh; }
+#pubs { list-style: none; margin: 0; padding: 0 0 8px; }
 #pubs li { display: flex; align-items: center; padding-right: 12px; position: relative; }
 #pubs li::after { content: ""; position: absolute; left: 68px; right: 0; bottom: 0; height: 1px; background: var(--sep); }
 #pubs li:last-child::after { display: none; }
@@ -194,3 +197,21 @@ input[type=checkbox] { accent-color: var(--orange); width: 20px; height: 20px; m
 @media (min-width: 900px) { .modal { align-items: center; } .modal-card { border-radius: 26px; } }
 
 .sheet-foot .row small { display: block; font-size: 12px; color: var(--label-3); margin-top: 2px; }
+
+/* ---------- team ---------- */
+.team-form { display: grid; gap: 8px; }
+.team-form label { font-size: 15px; font-weight: 700; }
+.team-form p { margin: 0 0 6px; font-size: 13px; color: var(--label-2); line-height: 1.4; }
+.field-input { width: 100%; font: inherit; font-size: 17px; padding: 13px 14px; min-height: 52px; border: 1px solid var(--bg-3); border-radius: 14px; background: var(--bg-2); color: var(--label); }
+.field-input:focus { outline: 2px solid var(--orange); outline-offset: 1px; }
+.field-input::placeholder { color: var(--label-3); }
+.sheet-foot .team-row { gap: 10px; cursor: default; color: var(--label-2); }
+.sheet-foot .team-row b { color: var(--label); }
+.share { margin-left: auto; font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
+.share.on { background: rgba(48, 209, 88, .16); color: #30d158; }
+.share.off { background: var(--bg-2); color: var(--label-3); }
+
+.team-picks { display: grid; gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--label-2); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.team-chip { border: 1px solid var(--bg-3); background: var(--bg-2); color: var(--label); border-radius: 999px; padding: 10px 14px; min-height: 44px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.team-chip.on { background: var(--orange); border-color: var(--orange); color: #fff; }

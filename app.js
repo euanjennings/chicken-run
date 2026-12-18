@@ -281,9 +281,11 @@ function addPinImages(map, theme) {
  * Pub data + map layers. The page draws its own list from rows(); this module only keeps state
  * and the map in sync. onChange fires when the set of pubs inside the zone (or visited state) changes.
  */
-function createPubLayer(map, { onPick, theme } = {}) {
+function createPubLayer(map, { onPick, onToggle, theme } = {}) {
   let all = [], byId = new Map(), activeId = null, zone = null, includeBars = true, hideVisited = false, me = null;
-  const visited = new Set(store.get(CHECK_KEY) || []);
+  let game = '';                                   // ticks are saved per game
+  let visited = new Set(store.get(CHECK_KEY) || []);
+  const checkKey = () => game ? `${CHECK_KEY}:${game}` : CHECK_KEY;
   const changeFns = [], countFns = [];
   let layersReady = false, lastMembership = '';
 
@@ -369,8 +371,10 @@ function createPubLayer(map, { onPick, theme } = {}) {
   }
 
   function toggleVisited(id) {
-    visited.has(id) ? visited.delete(id) : visited.add(id);
-    store.set(CHECK_KEY, [...visited]);
+    const on = !visited.has(id);
+    on ? visited.add(id) : visited.delete(id);
+    store.set(checkKey(), [...visited]);
+    onToggle?.(id, on);
     try { navigator.vibrate?.(10); } catch {}
     paint(); recompute(); changeFns.forEach(fn => fn('visited', id));
   }
@@ -428,7 +432,21 @@ function createPubLayer(map, { onPick, theme } = {}) {
     setMe(pos) { me = pos; },
     pick, toggleVisited,
     clearActive() { activeId = null; paint(); },
-    clearVisited() { visited.clear(); store.set(CHECK_KEY, []); paint(); recompute(); changeFns.forEach(fn => fn('visited')); },
+    // replace the ticks with the team's shared list (from the server)
+    replaceVisited(ids) {
+      const next = new Set(ids || []);
+      if (next.size === visited.size && [...next].every(id => visited.has(id))) return;
+      visited = next; store.set(checkKey(), [...visited]);
+      paint(); recompute(); changeFns.forEach(fn => fn('visited'));
+    },
+    game: () => game,
+    setGame(g) {
+      g = g || ''; if (g === game) return false;
+      game = g; visited = new Set(store.get(checkKey()) || []);
+      paint(); recompute(true); changeFns.forEach(fn => fn('visited'));
+      return true;
+    },
+    clearVisited() { visited.clear(); store.set(checkKey(), []); paint(); recompute(); changeFns.forEach(fn => fn('visited')); },
     isVisited: (id) => visited.has(id),
     get: (id) => byId.get(id),
     activeId: () => activeId,
